@@ -18,12 +18,3 @@ Run them in this order:
 - check_sla looks for late jobs
 - CONNECT BY finds the downstream jobs
 
-## Output
-### Failure test
-![Failure test](test_result.png)
-### Daily health
-![Daily health](daily_health.png)
-### Impact analysis
-![Impact analysis](impact_analysis.png)
-### Open incidents
-![Open incidents](open_incidents.png)
