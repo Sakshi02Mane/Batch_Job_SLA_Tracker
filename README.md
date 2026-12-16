@@ -1,25 +1,29 @@
-Batch Job Monitoring and SLA Tracker
+# Batch Job SLA Tracker
 
-A personal Oracle SQL/PL/SQL project that simulates batch production support. All data is made up.
+I made this to practise SQL and PL/SQL on something close to production support. It tracks batch jobs, raises an incident when a job fails or runs late, and shows which jobs are stuck behind a failed one.
 
-Features:
-1.Package to start and end job runs and check SLAs, with custom errors
-2.Trigger that opens a prioritised incident when a job fails
-3.Downstream impact analysis using CONNECT BY NOCYCLE
-4.Daily health, repeat failure and runtime trend reports
+All the data is made up. I ran it on Oracle FreeSQL.
 
+## Files
+Run them in this order:
 
-Tables:
-Table                     Purpose
-jobs                      Job master with SLA time and criticality
-job_dependencies          Which job waits on which
-job_runs	                One run per job per day
-incidents	                Failures and SLA breaches
+1. 01_schema.sql - creates the 4 tables
+2. 02_package_trigger.sql - package and failure trigger
+3. 03_sample_data.sql - 10 jobs with 7 days of runs
+4. 04_reports.sql - health, failures, runtime, impact and open incidents
 
+## How it works
+- start_job and end_job record each run
+- A trigger opens an incident if a run fails
+- check_sla looks for late jobs
+- CONNECT BY finds the downstream jobs
 
-How to run:
-In an empty Oracle schema (12c or later), run in order:
-schema.sql
-package_trigger.sql
-sample_data.sql
-reports.sql
+## Output
+### Failure test
+![Failure test](test_result.png)
+### Daily health
+![Daily health](daily_health.png)
+### Impact analysis
+![Impact analysis](impact_analysis.png)
+### Open incidents
+![Open incidents](open_incidents.png)
