@@ -1,0 +1,64 @@
+CREATE OR REPLACE PACKAGE batch_monitor AS
+  PROCEDURE start_job(p_job_name IN VARCHAR2, p_run_id OUT NUMBER);
+  PROCEDURE end_job(p_run_id IN NUMBER, p_status IN VARCHAR2, p_error IN VARCHAR2 DEFAULT NULL);
+  PROCEDURE check_sla(p_run_date IN DATE);
+END batch_monitor;
+/
+
+CREATE OR REPLACE PACKAGE BODY batch_monitor AS
+
+  PROCEDURE start_job(p_job_name IN VARCHAR2, p_run_id OUT NUMBER) IS
+    v_job_id jobs.job_id%TYPE;
+  BEGIN
+    SELECT job_id INTO v_job_id FROM jobs WHERE job_name = p_job_name;
+    INSERT INTO job_runs (job_id, run_date, start_time, status)
+    VALUES (v_job_id, TRUNC(SYSDATE), SYSDATE, 'RUNNING')
+    RETURNING run_id INTO p_run_id;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      RAISE_APPLICATION_ERROR(-20001, 'Unknown job: ' || p_job_name);
+    WHEN DUP_VAL_ON_INDEX THEN
+      RAISE_APPLICATION_ERROR(-20002, p_job_name || ' already has a run today');
+  END start_job;
+
+  PROCEDURE end_job(p_run_id IN NUMBER, p_status IN VARCHAR2, p_error IN VARCHAR2 DEFAULT NULL) IS
+  BEGIN
+    IF p_status IS NULL OR p_status NOT IN ('SUCCESS','FAILED') THEN
+      RAISE_APPLICATION_ERROR(-20003, 'Status must be SUCCESS or FAILED');
+    END IF;
+    UPDATE job_runs
+       SET end_time = SYSDATE, status = p_status, error_msg = p_error
+     WHERE run_id = p_run_id AND status = 'RUNNING';
+    IF SQL%ROWCOUNT = 0 THEN
+      RAISE_APPLICATION_ERROR(-20004, 'No running job with run_id ' || p_run_id);
+    END IF;
+  END end_job;
+
+  PROCEDURE check_sla(p_run_date IN DATE) IS
+  BEGIN
+    INSERT INTO incidents (run_id, issue_type, priority)
+    SELECT r.run_id, 'SLA_BREACH',
+           CASE j.criticality WHEN 'HIGH' THEN 'P1' WHEN 'MEDIUM' THEN 'P2' ELSE 'P3' END
+      FROM job_runs r
+      JOIN jobs j ON j.job_id = r.job_id
+     WHERE r.run_date = TRUNC(p_run_date)
+       AND NVL(r.end_time, SYSDATE) > r.run_date + j.expected_by_min / 1440
+       AND NOT EXISTS (SELECT 1 FROM incidents i
+                        WHERE i.run_id = r.run_id AND i.issue_type = 'SLA_BREACH');
+  END check_sla;
+
+END batch_monitor;
+/
+
+CREATE OR REPLACE TRIGGER trg_job_failure
+AFTER INSERT OR UPDATE OF status ON job_runs
+FOR EACH ROW
+WHEN (NEW.status = 'FAILED')
+BEGIN
+  INSERT INTO incidents (run_id, issue_type, priority)
+  SELECT :NEW.run_id, 'FAILURE',
+         CASE criticality WHEN 'HIGH' THEN 'P1' WHEN 'MEDIUM' THEN 'P2' ELSE 'P3' END
+    FROM jobs
+   WHERE job_id = :NEW.job_id;
+END;
+/
