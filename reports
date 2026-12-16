@@ -1,0 +1,46 @@
+-- 1. Daily health: SLA % and failures
+CREATE OR REPLACE VIEW v_daily_health AS
+SELECT r.run_date,
+       COUNT(*) AS total_runs,
+       SUM(CASE WHEN r.status = 'FAILED' THEN 1 ELSE 0 END) AS failures,
+       ROUND(100 * SUM(CASE WHEN r.end_time <= r.run_date + j.expected_by_min / 1440
+                            THEN 1 ELSE 0 END) / COUNT(*), 1) AS sla_met_pct
+  FROM job_runs r
+  JOIN jobs j ON j.job_id = r.job_id
+ GROUP BY r.run_date;
+
+SELECT * FROM v_daily_health ORDER BY run_date;
+
+-- 2. Jobs that failed more than once
+SELECT j.job_name, COUNT(*) AS failures
+  FROM job_runs r JOIN jobs j ON j.job_id = r.job_id
+ WHERE r.status = 'FAILED'
+ GROUP BY j.job_name
+HAVING COUNT(*) >= 2;
+
+-- 3. Runtime compared with the previous run
+SELECT j.job_name, r.run_date,
+       ROUND((r.end_time - r.start_time) * 1440) AS runtime_min,
+       ROUND((r.end_time - r.start_time) * 1440)
+         - LAG(ROUND((r.end_time - r.start_time) * 1440))
+             OVER (PARTITION BY r.job_id ORDER BY r.run_date) AS change_min
+  FROM job_runs r JOIN jobs j ON j.job_id = r.job_id
+ ORDER BY j.job_name, r.run_date;
+
+-- 4. Impact analysis: what is stuck if LOAD_CUSTOMERS fails?
+SELECT job_name, MIN(lvl) AS steps_away
+  FROM (SELECT j.job_name, LEVEL AS lvl
+          FROM job_dependencies d JOIN jobs j ON j.job_id = d.job_id
+         START WITH d.depends_on_job_id =
+               (SELECT job_id FROM jobs WHERE job_name = 'LOAD_CUSTOMERS')
+       CONNECT BY NOCYCLE PRIOR d.job_id = d.depends_on_job_id)
+ GROUP BY job_name
+ ORDER BY steps_away, job_name;
+
+-- 5. Open incidents, highest priority first
+SELECT i.priority, i.issue_type, j.job_name, r.run_date
+  FROM incidents i
+  JOIN job_runs r ON r.run_id = i.run_id
+  JOIN jobs j ON j.job_id = r.job_id
+ WHERE i.status = 'OPEN'
+ ORDER BY i.priority, r.run_date DESC;
