@@ -1,0 +1,36 @@
+CREATE TABLE jobs (
+  job_id          NUMBER PRIMARY KEY,
+  job_name        VARCHAR2(40) NOT NULL UNIQUE,
+  app_name        VARCHAR2(30) NOT NULL,
+  expected_by_min NUMBER NOT NULL,   -- minutes after midnight of run_date
+  criticality     VARCHAR2(6) NOT NULL CHECK (criticality IN ('HIGH','MEDIUM','LOW'))
+);
+
+CREATE TABLE job_dependencies (
+  job_id            NUMBER NOT NULL REFERENCES jobs,
+  depends_on_job_id NUMBER NOT NULL REFERENCES jobs,
+  PRIMARY KEY (job_id, depends_on_job_id),
+  CHECK (job_id <> depends_on_job_id)
+);
+
+CREATE TABLE job_runs (
+  run_id     NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  job_id     NUMBER NOT NULL REFERENCES jobs,
+  run_date   DATE NOT NULL,
+  start_time DATE NOT NULL,
+  end_time   DATE,
+  status     VARCHAR2(7) NOT NULL CHECK (status IN ('RUNNING','SUCCESS','FAILED')),
+  error_msg  VARCHAR2(200),
+  UNIQUE (job_id, run_date)
+);
+
+CREATE TABLE incidents (
+  incident_id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  run_id      NUMBER NOT NULL REFERENCES job_runs,
+  issue_type  VARCHAR2(10) NOT NULL CHECK (issue_type IN ('FAILURE','SLA_BREACH')),
+  priority    VARCHAR2(2) NOT NULL,
+  status      VARCHAR2(10) DEFAULT 'OPEN' NOT NULL,
+  resolution  VARCHAR2(200),
+  created_at  DATE DEFAULT SYSDATE NOT NULL,
+  UNIQUE (run_id, issue_type)
+);
