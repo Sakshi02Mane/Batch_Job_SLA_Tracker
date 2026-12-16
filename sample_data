@@ -1,0 +1,46 @@
+INSERT INTO jobs VALUES (1,'EXTRACT_ORDERS','SALES',60,'HIGH');
+INSERT INTO jobs VALUES (2,'LOAD_CUSTOMERS','CRM',75,'HIGH');
+INSERT INTO jobs VALUES (3,'VALIDATE_ORDERS','SALES',120,'HIGH');
+INSERT INTO jobs VALUES (4,'CALC_INVENTORY','SUPPLY',150,'MEDIUM');
+INSERT INTO jobs VALUES (5,'GENERATE_INVOICES','FINANCE',180,'HIGH');
+INSERT INTO jobs VALUES (6,'POST_LEDGER','FINANCE',240,'HIGH');
+INSERT INTO jobs VALUES (7,'REFRESH_DASHBOARD','BI',300,'MEDIUM');
+INSERT INTO jobs VALUES (8,'SEND_STATEMENTS','FINANCE',330,'MEDIUM');
+INSERT INTO jobs VALUES (9,'ARCHIVE_LOGS','OPS',360,'LOW');
+INSERT INTO jobs VALUES (10,'BACKUP_REPORTS','OPS',390,'LOW');
+INSERT INTO job_dependencies VALUES (3,1);
+INSERT INTO job_dependencies VALUES (3,2);
+INSERT INTO job_dependencies VALUES (4,3);
+INSERT INTO job_dependencies VALUES (5,3);
+INSERT INTO job_dependencies VALUES (6,5);
+INSERT INTO job_dependencies VALUES (7,4);
+INSERT INTO job_dependencies VALUES (7,6);
+INSERT INTO job_dependencies VALUES (8,5);
+INSERT INTO job_dependencies VALUES (9,7);
+INSERT INTO job_dependencies VALUES (10,7);
+
+-- 7 days of made-up history, with deliberate failures and late runs
+DECLARE
+  v_day DATE;
+  v_end DATE;
+  v_bad BOOLEAN;
+BEGIN
+  FOR d IN 1..7 LOOP
+    v_day := TRUNC(SYSDATE) - d;
+    FOR j IN (SELECT * FROM jobs ORDER BY job_id) LOOP
+      v_end := v_day + (j.expected_by_min - 10 + MOD(d * j.job_id, 8)) / 1440;
+      IF (j.job_id = 4 AND d IN (1,4)) OR (j.job_id = 7 AND d = 6) THEN
+        v_end := v_end + 45 / 1440;   -- late
+      END IF;
+      v_bad := (j.job_id = 2 AND d IN (2,5)) OR (j.job_id = 6 AND d = 3);
+
+      INSERT INTO job_runs (job_id, run_date, start_time, end_time, status, error_msg)
+      VALUES (j.job_id, v_day, v_end - (15 + MOD(d + j.job_id, 10)) / 1440, v_end,
+              CASE WHEN v_bad THEN 'FAILED' ELSE 'SUCCESS' END,
+              CASE WHEN v_bad THEN 'Simulated error: invalid input record' END);
+    END LOOP;
+    batch_monitor.check_sla(v_day);
+  END LOOP;
+  COMMIT;
+END;
+/
